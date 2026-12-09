@@ -1,0 +1,30 @@
+﻿# --- Private Local Governance & Workflow Logs (Never Commit) ---
+/BUILD.md
+/AGENTS.md
+/antigravity.md
+/Memory.md
+/Decisions.md
+/Flow.md
+/Rules.md
+/Phases.md
+/Repos.md
+/.agents/
+# --- Scratch, Secrets & Ephemeral Artifacts ---
+tempCodeRunnerFile.*
+test_adversarial_*
+*.docx
+*.pptx
+*.log
+*.jsonl
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+.venv/
+dist/
+build/
+*.egg-info/
