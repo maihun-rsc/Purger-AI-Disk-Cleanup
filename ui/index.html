@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Purger — Disk Bloat &amp; Cleanup Console</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div>
+        <h1>Purger</h1>
+        <p class="subtitle">User-Level Disk Bloat Analyzer &amp; Toggleable Cleanup Engine</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div class="schedule-pill" id="scheduleStatusPill">
+        <label class="toggle-inline">
+          <input type="checkbox" id="weeklyScheduleToggle" />
+          <span>Weekly Logon Scan</span>
+        </label>
+        <span class="meta-chip" id="taskBadge">Checking...</span>
+      </div>
+      <button type="button" id="scanBtn" class="btn btn-primary">Scan System Now</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="errorBanner" class="banner banner-error hidden" role="alert">
+      <div>
+        <strong>Operation Error:</strong>
+        <span id="errorText"></span>
+      </div>
+      <button type="button" id="retryBtn" class="btn btn-small">Retry</button>
+    </section>
+
+    <section id="resultBanner" class="banner banner-success hidden" role="status">
+      <span id="resultText"></span>
+      <button type="button" id="dismissResultBtn" class="btn btn-small">Dismiss</button>
+    </section>
+
+    <section id="scanProgressCard" class="card hidden" aria-live="polite">
+      <div class="progress-header">
+        <strong>Scanning user directories...</strong>
+        <span id="progressCount" class="mono">0 / 0</span>
+      </div>
+      <div class="progress-track">
+        <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+      </div>
+      <p id="progressPath" class="mono muted truncate"></p>
+    </section>
+
+    <section aria-label="Drive Capacity">
+      <div class="drives-grid" id="drivesGrid"></div>
+    </section>
+
+    <section class="summary-strip">
+      <div class="stat-box">
+        <span class="stat-label">Reclaimable (Enabled Rules)</span>
+        <strong class="stat-value mono" id="reclaimableStat">--</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Last Scan</span>
+        <strong class="stat-value" id="lastScanStat">Not scanned yet</strong>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">Weekly Cooldown</span>
+        <strong class="stat-value" id="cooldownStat">7 days (scan-only)</strong>
+      </div>
+      <div class="stat-box cta-box">
+        <button type="button" id="cleanEnabledBtn" class="btn btn-danger" disabled>
+          Clean Enabled Rules
+        </button>
+      </div>
+    </section>
+
+    <nav class="tabs" aria-label="Workspace Views">
+      <button type="button" class="tab active" data-tab="explorer">Exact Bloat Explorer</button>
+      <button type="button" class="tab" data-tab="rules">Toggleable Rules</button>
+      <button type="button" class="tab" data-tab="security">Security &amp; Dev Audit</button>
+      <button type="button" class="tab" data-tab="ai">Ask Purger AI</button>
+      <button type="button" class="tab" data-tab="audit">Audit History</button>
+    </nav>
+
+    <section id="tab-explorer" class="panel">
+      <div class="panel-toolbar">
+        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="toolbar-right">
+          <button type="button" id="upDirBtn" class="btn btn-ghost">Up One Level</button>
+          <button type="button" id="homeDirBtn" class="btn btn-ghost">User Home</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Location</th>
+              <th class="num">Size</th>
+              <th class="num">Files</th>
+              <th>Status / Rule</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="explorerBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-rules" class="panel hidden">
+      <div class="panel-toolbar">
+        <p class="muted">
+          Toggle which known disposable caches participate in scans or one-click cleanup.
+          Protected cloud and personal directories are locked permanently at the engine level.
+        </p>
+      </div>
+      <div class="ai-body" style="padding-bottom: 0;">
+        <div class="ai-subcard">
+          <strong>Natural-Language Custom Rule Builder</strong>
+          <form id="nlRuleForm" class="ai-form" style="margin-top: 0.45rem;">
+            <input type="text" id="nlRuleInput" class="input" placeholder="e.g. Clean Playwright browsers or clean cache at C:\Users\...\mycache" required />
+            <button type="button" id="nlRulePreviewBtn" class="btn btn-ghost btn-small">Dry-Run Preview</button>
+            <button type="submit" id="nlRuleSaveBtn" class="btn btn-primary btn-small">Save Rule</button>
+          </form>
+          <div id="nlRulePreviewBox" class="muted" style="margin-top: 0.4rem;"></div>
+        </div>
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>Verified Community Rule Hub</strong>
+            <button type="button" id="refreshCommunityBtn" class="btn btn-ghost btn-small">Load Community Rules</button>
+          </div>
+          <div id="communityRulesList" class="muted">Click Load Community Rules to inspect verified OS cache rules.</div>
+        </div>
+      </div>
+      <div class="rules-grid" id="rulesGrid"></div>
+    </section>
+
+    <section id="tab-security" class="panel hidden">
+      <div class="panel-toolbar">
+        <div>
+          <strong>Security Hygiene &amp; Dev Bloat Console</strong>
+          <span class="muted"> — Persistence auditor, redacted secret/history scan, stale build artifacts, &amp; Docker/WSL/Xcode.</span>
+        </div>
+        <div class="toolbar-right">
+          <label class="toggle-inline">
+            <span class="muted">Stale days:</span>
+            <input type="number" id="staleDaysInput" class="input-days mono" value="60" min="1" max="3650" />
+          </label>
+          <button type="button" id="runSecDevAuditBtn" class="btn btn-primary btn-small">Run Security &amp; Dev Audit</button>
+        </div>
+      </div>
+      <div class="sec-sections">
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>1. Startup &amp; Persistence Entries</strong>
+            <span id="persistenceSummary" class="muted">Click Run Security &amp; Dev Audit</span>
+          </div>
+          <div id="persistenceExplainBox" class="banner banner-success hidden" role="status">
+            <span id="persistenceExplainText"></span>
+            <button type="button" id="dismissExplainBtn" class="btn btn-small">Dismiss</button>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Scope / Kind</th><th>Command / Location</th><th>Risk</th><th class="actions-col">Action</th></tr></thead><tbody id="persistenceBody"></tbody></table></div>
+        </div>
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>2. Secret &amp; Shell-History Hygiene (Always Redacted)</strong>
+            <span id="secretsSummary" class="muted">Click Run Security &amp; Dev Audit</span>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Rule</th><th>File</th><th>Redacted Match</th><th class="actions-col">Remediation</th></tr></thead><tbody id="secretsBody"></tbody></table></div>
+        </div>
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>3. Stale Dev Artifacts (<code>node_modules</code>, <code>.venv</code>, <code>target</code>)</strong>
+            <span id="staleSummary" class="muted">Click Run Security &amp; Dev Audit</span>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Artifact</th><th>Manifest</th><th class="num">Age</th><th class="num">Size</th><th class="actions-col">Action</th></tr></thead><tbody id="staleBody"></tbody></table></div>
+        </div>
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>4. Docker / WSL2 / Xcode / Container Footprints</strong>
+            <span id="platformBloatSummary" class="muted">Click Run Security &amp; Dev Audit</span>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Provider &amp; Item</th><th>Notes / Suggested Command</th><th class="num">Size</th></tr></thead><tbody id="platformBloatBody"></tbody></table></div>
+        </div>
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>5. Orphaned App Leftovers (Uninstalled Software Detective)</strong>
+            <span id="orphansSummary" class="muted">Click Run Security &amp; Dev Audit</span>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Folder</th><th>Reason</th><th class="num">Untouched</th><th class="num">Size</th><th class="actions-col">Action</th></tr></thead><tbody id="orphansBody"></tbody></table></div>
+        </div>
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>6. Cross-Repo Dependency Clusters &amp; Disk Exhaustion Forecast</strong>
+            <span id="forecastSummary" class="muted">Click Run Security &amp; Dev Audit</span>
+          </div>
+          <div id="crossRepoList" class="muted"></div>
+        </div>
+        <div class="ai-subcard">
+          <div class="sec-head">
+            <strong>7. Exact SHA-256 &amp; Near-Duplicate File Scanner (Read-Only)</strong>
+            <div class="toolbar-right">
+              <input type="text" id="dupPathInput" class="input input-path mono" placeholder="Directory (defaults to Downloads)" />
+              <button type="button" id="scanDupBtn" class="btn btn-ghost btn-small">Scan Duplicates</button>
+            </div>
+          </div>
+          <div id="dupSummary" class="muted">Scan Downloads or any workspace folder for exact &amp; version copies.</div>
+          <div id="dupResults" class="muted" style="margin-top: 0.45rem;"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-ai" class="panel hidden">
+      <div class="panel-toolbar">
+        <div>
+          <strong>Local Storage Engineer</strong>
+          <span class="muted"> — Uses shallow folder metadata only; PathGuard + confirmation still gate every delete.</span>
+        </div>
+        <span class="meta-chip" id="aiStatusChip">Checking Ollama...</span>
+      </div>
+      <div class="ai-body">
+        <div class="ai-presets">
+          <button type="button" class="btn btn-ghost btn-small ai-preset" data-prompt="Why is my drive full and what should I clean safely?">Why is my drive full?</button>
+          <button type="button" class="btn btn-ghost btn-small ai-preset" data-prompt="What grew between my last two scans?">What grew since last scan?</button>
+          <button type="button" class="btn btn-ghost btn-small ai-preset" data-prompt="Which caches or models should I move off my primary drive?">Relocate caches off primary drive?</button>
+          <button type="button" class="btn btn-ghost btn-small ai-preset" data-prompt="Build a safe dry-run cleanup plan for my enabled cache rules.">Build safe cleanup plan</button>
+          <button type="button" id="aiReportBtn" class="btn btn-warn btn-small">Generate Audit Report (.md)</button>
+        </div>
+        <form id="aiForm" class="ai-form">
+          <input type="text" id="aiQuestionInput" class="input" placeholder="Ask about a folder, bloat growth, or safe cleanup plan..." required />
+          <input type="text" id="aiPathInput" class="input input-path mono" placeholder="Optional path to inspect (e.g. C:\Users\...\AppData\Local\...)" />
+          <select id="aiModelSelect" class="input-model mono" title="Select installed Ollama model" aria-label="Ollama model"></select>
+          <button type="submit" id="aiAskBtn" class="btn btn-primary">Ask Purger</button>
+        </form>
+        <div id="aiReportCard" class="ai-subcard hidden">
+          <div class="sec-head">
+            <strong>Markdown Security &amp; Storage Report</strong>
+            <button type="button" id="downloadReportBtn" class="btn btn-ghost btn-small">Download .md</button>
+          </div>
+          <pre id="aiReportPre" class="report-pre mono"></pre>
+        </div>
+        <div id="aiResultWrap" class="ai-result hidden">
+          <div class="ai-answer" id="aiAnswerText"></div>
+          <div id="aiWarningsBox" class="ai-subcard hidden"></div>
+          <div id="aiInspectCard" class="ai-subcard hidden"></div>
+          <div id="aiRelocCard" class="ai-subcard hidden"></div>
+          <div id="aiPlanCard" class="ai-subcard hidden"></div>
+          <details id="aiTraceDetails" class="ai-subcard hidden">
+            <summary><strong>Agent Tool Execution Trace (PathGuard Verified)</strong></summary>
+            <div id="aiTraceList" class="mono muted" style="margin-top: 0.45rem; font-size: 0.78rem;"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-audit" class="panel hidden">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Trigger</th>
+              <th>Summary</th>
+              <th class="num">Freed</th>
+              <th class="num">Removed</th>
+              <th class="num">Locked/Skipped</th>
+            </tr>
+          </thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirmDialog" class="modal">
+    <form method="dialog">
+      <h2 id="confirmTitle">Confirm Cleanup</h2>
+      <p id="confirmBody" class="modal-body"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirmCancelBtn" class="btn btn-ghost">Cancel</button>
+        <button type="button" id="confirmProceedBtn" class="btn btn-danger">Confirm &amp; Execute</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

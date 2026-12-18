@@ -1,0 +1,65 @@
+name: Release / Multi-OS Artifacts
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-artifacts:
+    name: Build ${{ matrix.asset_name }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            asset_name: purger-windows-x64.zip
+            ext: exe
+          - os: macos-latest
+            asset_name: purger-macos-universal.zip
+            ext: ""
+          - os: ubuntu-latest
+            asset_name: purger-linux-x64.tar.gz
+            ext: ""
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout Tag
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Build & Test Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" pyinstaller
+
+      - name: Verify Test Suite Before Packaging
+        run: |
+          pytest tests/unit tests/integration tests/evals -v
+
+      - name: Build Standalone Binary
+        shell: pwsh
+        run: |
+          $sep = if ($IsWindows) { ";" } else { ":" }
+          pyinstaller --noconfirm --onefile --name purger-ui `
+            --add-data "ui$sep`ui" `
+            --hidden-import uvicorn.logging `
+            src/desktop.py
+          if ($IsWindows) {
+            Compress-Archive -Path dist/purger-ui.exe -DestinationPath ${{ matrix.asset_name }} -Force
+          } elseif ($IsMacOS) {
+            Compress-Archive -Path dist/purger-ui -DestinationPath ${{ matrix.asset_name }} -Force
+          } else {
+            tar -czf ${{ matrix.asset_name }} -C dist purger-ui
+          }
+
+      - name: Attach Asset to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset_name }}

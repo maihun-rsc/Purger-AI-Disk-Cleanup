@@ -1,0 +1,57 @@
+name: CI / Cross-OS Integrity & Test Suite
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+
+permissions:
+  contents: read
+
+jobs:
+  cross-os-suite:
+    name: ${{ matrix.os }} (Python ${{ matrix.python-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        python-version: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Root Directory & Governance Hygiene Audit
+        shell: pwsh
+        run: |
+          $polluted = Get-ChildItem -File | Where-Object { $_.Extension -in ".docx",".pptx",".png",".jpg" -or $_.Name -like "tempCodeRunnerFile.*" -or $_.Name -like "*_GUIDE.md" }
+          if ($polluted) {
+            Write-Error "Root directory contains stray scratch/asset files: $($polluted.Name -join ', ')"
+            exit 1
+          }
+          $privateLeaks = Get-ChildItem -File | Where-Object { $_.Name -in "BUILD.md","AGENTS.md","antigravity.md","Memory.md","Decisions.md","Flow.md" }
+          if ($privateLeaks) {
+            Write-Error "Private local governance files must not be committed to root: $($privateLeaks.Name -join ', ')"
+            exit 1
+          }
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Static Lint, Format & Type Checks
+        run: |
+          ruff check src tests
+          mypy src
+
+      - name: Run Unit, Integration, Safety Eval & E2E Suites
+        run: |
+          pytest tests/unit tests/integration tests/evals tests/e2e -v
