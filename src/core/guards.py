@@ -224,10 +224,10 @@ class PathGuard:
             lib_dir = (self.user_home / "Library").resolve()
             if resolved == lib_dir or resolved == self.local_app_data:
                 return f"Structural macOS directory '{resolved.name}' cannot be deleted."
-            for sub in _MACOS_PROTECTED_LIBRARY_SUBDIRS:
-                protected_sub = (lib_dir / sub).resolve()
-                if resolved == protected_sub or resolved.is_relative_to(protected_sub):
-                    return f"Critical macOS Library state '{sub}' is protected."
+            if resolved.is_relative_to(lib_dir):
+                lib_parts = resolved.relative_to(lib_dir).parts
+                if lib_parts and lib_parts[0].lower() in _MACOS_PROTECTED_LIBRARY_SUBDIRS:
+                    return f"Critical macOS Library state '{lib_parts[0]}' is protected."
             if any(part.lower().endswith(tuple(_BUNDLE_SUFFIXES)) for part in resolved.parts):
                 return "macOS application or library bundle is protected."
             return None

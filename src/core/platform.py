@@ -98,18 +98,25 @@ def get_platform_paths(
         config_root = (
             Path(env_roaming).resolve() if env_roaming else (home / "AppData" / "Roaming").resolve()
         )
-        env_prog = os.environ.get("PROGRAMDATA")
-        if env_prog:
-            default_prog = Path(env_prog)
+        if program_data is not None:
+            resolved_prog: Path | None = program_data.resolve()
         else:
-            sys_drive = os.environ.get("SystemDrive") or home.drive
-            if not sys_drive:
-                raise StorageOperationError(
-                    "Unable to determine Windows SystemDrive/PROGRAMDATA path.",
-                    error_code="PROGRAMDATA_UNRESOLVED",
-                )
-            default_prog = Path(f"{sys_drive}/ProgramData")
-        resolved_prog: Path | None = (program_data or default_prog).resolve()
+            env_prog = os.environ.get("PROGRAMDATA")
+            if env_prog:
+                default_prog = Path(env_prog)
+            else:
+                sys_drive = os.environ.get("SystemDrive") or home.drive
+                if sys_drive:
+                    default_prog = Path(f"{sys_drive}/ProgramData")
+                elif user_home is not None:
+                    # Synthetic cross-OS Windows path testing on POSIX hosts (no drive letter)
+                    default_prog = home / "ProgramData"
+                else:
+                    raise StorageOperationError(
+                        "Unable to determine Windows SystemDrive/PROGRAMDATA path.",
+                        error_code="PROGRAMDATA_UNRESOLVED",
+                    )
+            resolved_prog = default_prog.resolve()
         db_dir = (resolved_local / "Purger").resolve()
         return PlatformPaths(
             platform_id=pid,
