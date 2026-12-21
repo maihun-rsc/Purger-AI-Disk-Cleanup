@@ -101,7 +101,10 @@ async def test_complete_end_to_end_ai_and_security_suite(
     (git_repo / "main.py").write_text("print('hi')\n", encoding="utf-8")
     (venv_dir / "pyvenv.cfg").write_text("home = /usr\n", encoding="utf-8")
     sqlite_file.write_bytes(b"sqlite3")
-    (ssh_dir / "id_ed25519").write_text("KEY", encoding="utf-8")
+    ssh_key = ssh_dir / "id_ed25519"
+    ssh_key.write_text("KEY", encoding="utf-8")
+    if os.name != "nt":
+        ssh_key.chmod(0o600)
 
     # Seed leaked shell history secret (must always be redacted in APIs & reports)
     leaked_token = "sk-proj-e2eTestSecretValue1234567890abcd"
