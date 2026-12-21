@@ -12,6 +12,7 @@ import json
 import os
 import shlex
 import stat
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,10 +21,8 @@ from typing import Protocol
 from src.core.platform import PlatformId, current_platform
 from src.exceptions import StorageOperationError
 
-try:
+if sys.platform == "win32":
     import winreg
-except ImportError:  # Non-Windows CI / POSIX test environments
-    winreg = None  # type: ignore[assignment]
 
 _FILE_ATTRIBUTE_OFFLINE = 0x1000
 _FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x40000
@@ -104,137 +103,138 @@ def _expand_win_path(raw: str) -> Path | None:
 
 
 def _read_sync_roots_from_hive(hive: int, subkey_path: str) -> list[DiscoveredProtection]:
-    if winreg is None:
-        return []
     found: list[DiscoveredProtection] = []
-    try:
-        base_key = winreg.OpenKey(hive, subkey_path, 0, winreg.KEY_READ)
-    except OSError:
-        return []
+    if sys.platform == "win32":
+        try:
+            base_key = winreg.OpenKey(hive, subkey_path, 0, winreg.KEY_READ)
+        except OSError:
+            return []
 
-    with base_key:
-        idx = 0
-        while True:
-            try:
-                provider_key_name = winreg.EnumKey(base_key, idx)
-                idx += 1
-            except OSError:
-                break
+        with base_key:
+            idx = 0
+            while True:
+                try:
+                    provider_key_name = winreg.EnumKey(base_key, idx)
+                    idx += 1
+                except OSError:
+                    break
 
-            provider_label = provider_key_name.split("!", 1)[0] or "CloudSync"
-            try:
-                user_roots_key = winreg.OpenKey(
-                    base_key, f"{provider_key_name}\\UserSyncRoots", 0, winreg.KEY_READ
-                )
-            except OSError:
-                continue
-
-            with user_roots_key:
-                v_idx = 0
-                while True:
-                    try:
-                        _, val, _ = winreg.EnumValue(user_roots_key, v_idx)
-                        v_idx += 1
-                    except OSError:
-                        break
-                    if not isinstance(val, str):
-                        continue
-                    resolved = _expand_win_path(val)
-                    if resolved is None:
-                        continue
-                    found.append(
-                        DiscoveredProtection(
-                            path=resolved,
-                            source="sync_root",
-                            reason=f"Detected Windows Cloud Sync Root ({provider_label})",
-                        )
+                provider_label = provider_key_name.split("!", 1)[0] or "CloudSync"
+                try:
+                    user_roots_key = winreg.OpenKey(
+                        base_key, f"{provider_key_name}\\UserSyncRoots", 0, winreg.KEY_READ
                     )
+                except OSError:
+                    continue
+
+                with user_roots_key:
+                    v_idx = 0
+                    while True:
+                        try:
+                            _, val, _ = winreg.EnumValue(user_roots_key, v_idx)
+                            v_idx += 1
+                        except OSError:
+                            break
+                        if not isinstance(val, str):
+                            continue
+                        resolved = _expand_win_path(val)
+                        if resolved is None:
+                            continue
+                        found.append(
+                            DiscoveredProtection(
+                                path=resolved,
+                                source="sync_root",
+                                reason=f"Detected Windows Cloud Sync Root ({provider_label})",
+                            )
+                        )
     return found
 
 
 def _read_shell_folders() -> list[DiscoveredProtection]:
-    if winreg is None:
-        return []
     found: list[DiscoveredProtection] = []
-    subkey = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_READ)
-    except OSError:
-        return []
+    if sys.platform == "win32":
+        subkey = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+        try:
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_READ)
+        except OSError:
+            return []
 
-    with key:
-        for value_name, label in _SHELL_FOLDER_LABELS.items():
-            try:
-                raw_val, _ = winreg.QueryValueEx(key, value_name)
-            except OSError:
-                continue
-            if not isinstance(raw_val, str):
-                continue
-            resolved = _expand_win_path(raw_val)
-            if resolved is not None:
-                found.append(
-                    DiscoveredProtection(
-                        path=resolved,
-                        source="shell_folder",
-                        reason=f"Detected Windows {label}",
+        with key:
+            for value_name, label in _SHELL_FOLDER_LABELS.items():
+                try:
+                    raw_val, _ = winreg.QueryValueEx(key, value_name)
+                except OSError:
+                    continue
+                if not isinstance(raw_val, str):
+                    continue
+                resolved = _expand_win_path(raw_val)
+                if resolved is not None:
+                    found.append(
+                        DiscoveredProtection(
+                            path=resolved,
+                            source="shell_folder",
+                            reason=f"Detected Windows {label}",
+                        )
                     )
-                )
     return found
 
 
 def _read_installed_app_locations() -> list[DiscoveredProtection]:
-    if winreg is None:
-        return []
     found: list[DiscoveredProtection] = []
-    uninstall_paths = [
-        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
-        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-        (
-            winreg.HKEY_LOCAL_MACHINE,
-            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-    ]
-    for hive, subkey in uninstall_paths:
-        try:
-            root = winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ)
-        except OSError:
-            continue
-        with root:
-            idx = 0
-            while True:
-                try:
-                    app_sub = winreg.EnumKey(root, idx)
-                    idx += 1
-                except OSError:
-                    break
-                try:
-                    app_key = winreg.OpenKey(root, app_sub, 0, winreg.KEY_READ)
-                except OSError:
-                    continue
-                with app_key:
+    if sys.platform == "win32":
+        uninstall_paths = [
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            ),
+        ]
+        for hive, subkey in uninstall_paths:
+            try:
+                root = winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ)
+            except OSError:
+                continue
+            with root:
+                idx = 0
+                while True:
                     try:
-                        loc, _ = winreg.QueryValueEx(app_key, "InstallLocation")
+                        app_sub = winreg.EnumKey(root, idx)
+                        idx += 1
+                    except OSError:
+                        break
+                    try:
+                        app_key = winreg.OpenKey(root, app_sub, 0, winreg.KEY_READ)
                     except OSError:
                         continue
-                    if not isinstance(loc, str) or not loc.strip():
-                        continue
-                    resolved = _expand_win_path(loc)
-                    if resolved is None or resolved == Path(resolved.anchor):
-                        continue
-                    if resolved.name.lower() in {"windows", "program files", "program files (x86)"}:
-                        continue
-                    try:
-                        disp_name, _ = winreg.QueryValueEx(app_key, "DisplayName")
-                        app_label = str(disp_name).strip() or app_sub
-                    except OSError:
-                        app_label = app_sub
-                    found.append(
-                        DiscoveredProtection(
-                            path=resolved,
-                            source="installed_app",
-                            reason=f"Detected Installed Application ({app_label})",
+                    with app_key:
+                        try:
+                            loc, _ = winreg.QueryValueEx(app_key, "InstallLocation")
+                        except OSError:
+                            continue
+                        if not isinstance(loc, str) or not loc.strip():
+                            continue
+                        resolved = _expand_win_path(loc)
+                        if resolved is None or resolved == Path(resolved.anchor):
+                            continue
+                        if resolved.name.lower() in {
+                            "windows",
+                            "program files",
+                            "program files (x86)",
+                        }:
+                            continue
+                        try:
+                            disp_name, _ = winreg.QueryValueEx(app_key, "DisplayName")
+                            app_label = str(disp_name).strip() or app_sub
+                        except OSError:
+                            app_label = app_sub
+                        found.append(
+                            DiscoveredProtection(
+                                path=resolved,
+                                source="installed_app",
+                                reason=f"Detected Installed Application ({app_label})",
+                            )
                         )
-                    )
     return found
 
 
@@ -244,7 +244,7 @@ class WindowsDiscoveryBackend:
     def discover_all(self) -> list[DiscoveredProtection]:
         results: list[DiscoveredProtection] = []
         sync_subkey = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager"
-        if winreg is not None:
+        if sys.platform == "win32":
             results.extend(_read_sync_roots_from_hive(winreg.HKEY_LOCAL_MACHINE, sync_subkey))
             results.extend(_read_sync_roots_from_hive(winreg.HKEY_CURRENT_USER, sync_subkey))
             results.extend(_read_shell_folders())

@@ -12,6 +12,7 @@ import os
 import plistlib
 import shlex
 import shutil
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -20,10 +21,8 @@ from src.core.platform import PlatformId, current_platform, get_platform_paths
 from src.exceptions import NotFoundError, SecurityViolationError, ValidationDomainError
 from src.models.contracts import PersistenceAuditResponse, PersistenceItem
 
-try:
+if sys.platform == "win32":
     import winreg
-except ImportError:
-    winreg = None  # type: ignore[assignment]
 
 _SUSPICIOUS_PATTERNS: tuple[tuple[str, str], ...] = (
     ("-encodedcommand", "Uses encoded PowerShell command payload (-EncodedCommand)."),
@@ -84,7 +83,7 @@ def _assess_risk(
 
 def _audit_windows(user_home: Path, config_root: Path) -> list[PersistenceItem]:
     items: list[PersistenceItem] = []
-    if winreg is not None:
+    if sys.platform == "win32":
         reg_specs: list[tuple[int, str, Literal["user", "system"], str]] = [
             (
                 winreg.HKEY_CURRENT_USER,
