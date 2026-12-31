@@ -517,6 +517,8 @@ body {
 .badge-verified-rule { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
 .badge-installed-app { background: #ede9fe; color: #5b21b6; border: 1px solid #ddd6fe; }
 .badge-system-daemon { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+.badge-warn { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
+.badge-danger { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
 .badge-reviewable { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
 .badge-outlier { background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; }
 .badge-perm { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }

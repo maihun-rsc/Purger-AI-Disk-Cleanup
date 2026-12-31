@@ -1899,7 +1899,7 @@
     btn.textContent = "Auditing...";
     const days = Math.max(1, Number($("staleDaysInput").value || 60));
     try {
-      const [pers, secs, stale, plat, orph, xrepo, forecast] = await Promise.all([
+      const [pers, secs, stale, plat, orph, xrepo, forecast, sysSpace, cyber] = await Promise.all([
         apiFetch("/api/v1/security/persistence"),
         apiFetch("/api/v1/security/secrets"),
         apiFetch(`/api/v1/dev/stale?stale_days=${encodeURIComponent(days)}`),
@@ -1907,7 +1907,11 @@
         apiFetch("/api/v1/security/orphans"),
         apiFetch("/api/v1/dev/cross-repo"),
         apiFetch("/api/v1/ai/forecast"),
+        apiFetch("/api/v1/system/space?top_processes=8"),
+        apiFetch("/api/v1/security/cybershield"),
       ]);
+      renderSystemSpace(sysSpace);
+      renderCybershield(cyber);
 
       $("persistenceSummary").textContent = pers.summary;
       const pBody = $("persistenceBody");
@@ -2233,6 +2237,244 @@
       btn.textContent = "Run Security & Dev Audit";
     }
   }
+
+  function renderSystemSpace(space) {
+    $("systemSpaceSummary").textContent = space.summary || "No space data returned.";
+    const tipsEl = $("systemSpaceTips");
+    clearEl(tipsEl);
+    for (const tip of space.recommendations || []) {
+      const div = document.createElement("div");
+      div.textContent = `• ${tip}`;
+      tipsEl.appendChild(div);
+    }
+    const vBody = $("systemSpaceVolumesBody");
+    clearEl(vBody);
+    const vols = space.apfs_volumes || [];
+    if (!vols.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "muted";
+      td.textContent = "No separate APFS volume breakdown on this platform.";
+      tr.appendChild(td);
+      vBody.appendChild(tr);
+    } else {
+      for (const v of vols) {
+        const tr = document.createElement("tr");
+        const tdName = document.createElement("td");
+        tdName.textContent = v.name;
+        const tdRole = document.createElement("td");
+        tdRole.className = "mono";
+        tdRole.textContent = `${v.role} (${v.device})`;
+        const tdMount = document.createElement("td");
+        tdMount.className = "mono muted";
+        tdMount.textContent = v.mount_point || "unmounted";
+        const tdSize = document.createElement("td");
+        tdSize.className = "num mono";
+        tdSize.textContent = fmtBytes(v.consumed_bytes);
+        const tdShare = document.createElement("td");
+        tdShare.className = "num mono";
+        tdShare.textContent = `${Number(v.share_pct).toFixed(2)}%`;
+        tr.append(tdName, tdRole, tdMount, tdSize, tdShare);
+        vBody.appendChild(tr);
+      }
+    }
+
+    const pBody = $("systemSpaceProcsBody");
+    clearEl(pBody);
+    const procs = space.top_memory_processes || [];
+    if (!procs.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.className = "muted";
+      td.textContent = "No readable process memory rows.";
+      tr.appendChild(td);
+      pBody.appendChild(tr);
+    } else {
+      for (const p of procs) {
+        const tr = document.createElement("tr");
+        const tdN = document.createElement("td");
+        tdN.textContent = p.name;
+        const tdPid = document.createElement("td");
+        tdPid.className = "num mono";
+        tdPid.textContent = String(p.pid);
+        const tdRss = document.createElement("td");
+        tdRss.className = "num mono";
+        tdRss.textContent = fmtBytes(p.rss_bytes);
+        const tdPct = document.createElement("td");
+        tdPct.className = "num mono";
+        tdPct.textContent = `${Number(p.memory_pct).toFixed(1)}%`;
+        tr.append(tdN, tdPid, tdRss, tdPct);
+        pBody.appendChild(tr);
+      }
+    }
+  }
+
+  function renderCybershield(cyber) {
+    $("cybershieldSummary").textContent = cyber.summary || "No Cybershield data returned.";
+    const warnEl = $("cybershieldWarnings");
+    clearEl(warnEl);
+    for (const w of cyber.warnings || []) {
+      const div = document.createElement("div");
+      div.textContent = `Warning: ${w}`;
+      warnEl.appendChild(div);
+    }
+
+    const dBody = $("cybershieldDefensesBody");
+    clearEl(dBody);
+    for (const d of cyber.defenses || []) {
+      const tr = document.createElement("tr");
+      const tdC = document.createElement("td");
+      tdC.textContent = d.component;
+      const tdS = document.createElement("td");
+      const badgeCls =
+        d.status === "enabled"
+          ? "badge-verified-rule"
+          : d.status === "disabled"
+          ? "badge-danger"
+          : "badge-system-daemon";
+      tdS.appendChild(createBadge(d.status, badgeCls));
+      const tdD = document.createElement("td");
+      tdD.className = "mono muted";
+      tdD.textContent = d.detail;
+      tr.append(tdC, tdS, tdD);
+      dBody.appendChild(tr);
+    }
+
+    const dlBody = $("cybershieldDownloadsBody");
+    clearEl(dlBody);
+    const dls = cyber.download_risks || [];
+    if (!dls.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.className = "muted";
+      td.textContent = "Zero risky Downloads flagged.";
+      tr.appendChild(td);
+      dlBody.appendChild(tr);
+    } else {
+      for (const item of dls) {
+        const tr = document.createElement("tr");
+        const tdF = document.createElement("td");
+        tdF.className = "mono";
+        tdF.textContent = item.filename;
+        const tdR = document.createElement("td");
+        tdR.appendChild(
+          createBadge(item.risk_level, item.risk_level === "high" ? "badge-danger" : "badge-warn")
+        );
+        const tdWhy = document.createElement("td");
+        tdWhy.textContent = (item.reasons || []).join(" ");
+        const tdSz = document.createElement("td");
+        tdSz.className = "num mono";
+        tdSz.textContent = fmtBytes(item.size_bytes);
+        tr.append(tdF, tdR, tdWhy, tdSz);
+        dlBody.appendChild(tr);
+      }
+    }
+
+    const eBody = $("cybershieldExtensionsBody");
+    clearEl(eBody);
+    const exts = cyber.browser_extensions || [];
+    if (!exts.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.className = "muted";
+      td.textContent = "No Chromium browser extensions detected.";
+      tr.appendChild(td);
+      eBody.appendChild(tr);
+    } else {
+      for (const ext of exts) {
+        const tr = document.createElement("tr");
+        const tdN = document.createElement("td");
+        tdN.textContent = `${ext.browser} — ${ext.name}`;
+        const tdV = document.createElement("td");
+        tdV.className = "mono";
+        tdV.textContent = ext.version;
+        const tdR = document.createElement("td");
+        tdR.appendChild(
+          createBadge(
+            ext.risk_level,
+            ext.risk_level === "high"
+              ? "badge-danger"
+              : ext.risk_level === "medium"
+              ? "badge-warn"
+              : "badge-verified-rule"
+          )
+        );
+        const tdP = document.createElement("td");
+        tdP.className = "mono muted";
+        tdP.textContent = (ext.high_risk_permissions || []).join(", ") || "none";
+        tr.append(tdN, tdV, tdR, tdP);
+        eBody.appendChild(tr);
+      }
+    }
+  }
+
+  $("refreshSpaceBtn").onclick = async () => {
+    hideError();
+    const btn = $("refreshSpaceBtn");
+    btn.disabled = true;
+    try {
+      const space = await apiFetch("/api/v1/system/space?top_processes=8");
+      renderSystemSpace(space);
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  $("runCybershieldBtn").onclick = async () => {
+    hideError();
+    const btn = $("runCybershieldBtn");
+    btn.disabled = true;
+    try {
+      const cyber = await apiFetch("/api/v1/security/cybershield");
+      renderCybershield(cyber);
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  $("checkArchiveBtn").onclick = async () => {
+    hideError();
+    const pathVal = $("archivePathInput").value.trim();
+    if (!pathVal) {
+      showError("Enter a path to a .zip or .tar archive inside your home directory.");
+      return;
+    }
+    const btn = $("checkArchiveBtn");
+    btn.disabled = true;
+    try {
+      const report = await apiFetch(
+        `/api/v1/security/archive-check?path=${encodeURIComponent(pathVal)}`
+      );
+      const outEl = $("archiveSafetyResult");
+      clearEl(outEl);
+      const headline = document.createElement("div");
+      headline.className = "mono";
+      headline.textContent = report.summary;
+      outEl.appendChild(headline);
+      for (const f of report.findings || []) {
+        const line = document.createElement("div");
+        line.textContent = `[!] ${f}`;
+        outEl.appendChild(line);
+      }
+      for (const w of report.warnings || []) {
+        const line = document.createElement("div");
+        line.textContent = `Warning: ${w}`;
+        outEl.appendChild(line);
+      }
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
 
   $("runSecDevAuditBtn").onclick = runSecurityDevAudit;
 

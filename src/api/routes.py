@@ -42,6 +42,7 @@ from src.core.locks import inspect_locked_processes
 from src.core.rule_hub import install_community_rule, load_community_rules
 from src.core.scanner import browse_directory_sync, get_drive_stats, run_scan_sync
 from src.core.scheduler import sync_logon_task
+from src.core.system_space import get_system_space_breakdown
 from src.db.repository import PurgerRepository
 from src.exceptions import AuthenticationError, PurgerError
 from src.models.contracts import (
@@ -51,6 +52,7 @@ from src.models.contracts import (
     AIReportResponse,
     AIStatusResponse,
     AppSettingsView,
+    ArchiveSafetyReport,
     BlastRadiusEstimate,
     BrowseResponse,
     CleanRequest,
@@ -59,6 +61,7 @@ from src.models.contracts import (
     CrossRepoDupResponse,
     CustomRuleCompileRequest,
     CustomRuleProposal,
+    CybershieldAuditResponse,
     DuplicateScanResponse,
     ExhaustionForecastResponse,
     FleetNodeSnapshot,
@@ -81,6 +84,7 @@ from src.models.contracts import (
     SnapshotDiffResponse,
     StaleArtifactCleanRequest,
     StaleDevScanResponse,
+    SystemSpaceBreakdownResponse,
 )
 from src.security.orphans import (
     recycle_orphan_leftovers_sync,
@@ -771,4 +775,54 @@ async def fleet_summary(
         nodes=all_nodes,
         total_reclaimable_bytes=tot,
         summary=f"Fleet monitoring {len(all_nodes)} machine(s).",
+    )
+
+
+@router.get(
+    "/api/v1/system/space",
+    response_model=SystemSpaceBreakdownResponse,
+    dependencies=[Depends(require_local_token)],
+    tags=["system"],
+)
+async def system_space_breakdown(
+    top_processes: int = Query(default=10, ge=1, le=50),
+    guard: PathGuard = Depends(get_guard),  # noqa: B008
+) -> SystemSpaceBreakdownResponse:
+    return await asyncio.to_thread(
+        get_system_space_breakdown,
+        guard=guard,
+        top_processes=top_processes,
+    )
+
+
+@router.get(
+    "/api/v1/security/cybershield",
+    response_model=CybershieldAuditResponse,
+    dependencies=[Depends(require_local_token)],
+    tags=["security"],
+)
+async def security_cybershield_audit(
+    guard: PathGuard = Depends(get_guard),  # noqa: B008
+) -> CybershieldAuditResponse:
+    from src.security.cybershield import run_cybershield_audit_sync
+
+    return await asyncio.to_thread(run_cybershield_audit_sync, guard=guard)
+
+
+@router.get(
+    "/api/v1/security/archive-check",
+    response_model=ArchiveSafetyReport,
+    dependencies=[Depends(require_local_token)],
+    tags=["security"],
+)
+async def security_archive_check(
+    path: str = Query(..., min_length=1, max_length=1024),
+    guard: PathGuard = Depends(get_guard),  # noqa: B008
+) -> ArchiveSafetyReport:
+    from src.security.cybershield import inspect_archive_safety
+
+    return await asyncio.to_thread(
+        inspect_archive_safety,
+        archive_path=Path(path),
+        guard=guard,
     )

@@ -339,6 +339,62 @@
           <div id="dupSummary" class="muted">Scan Downloads or any workspace folder for exact &amp; version copies.</div>
           <div id="dupResults" class="muted" style="margin-top: 0.45rem;"></div>
         </div>
+        <div class="ai-subcard" id="systemSpaceCard">
+          <div class="sec-head">
+            <strong>8. System Space, APFS Volumes &amp; Live Swap Attribution (Read-Only)</strong>
+            <button type="button" id="refreshSpaceBtn" class="btn btn-ghost btn-small">Refresh Space Breakdown</button>
+          </div>
+          <div id="systemSpaceSummary" class="muted">Click Run Security &amp; Dev Audit or Refresh Space Breakdown.</div>
+          <div id="systemSpaceTips" class="muted" style="margin-top: 0.4rem;"></div>
+          <div class="table-wrap" style="margin-top: 0.5rem;">
+            <table class="data-table">
+              <thead><tr><th>Volume</th><th>Role / Device</th><th>Mount</th><th class="num">Size</th><th class="num">Share %</th></tr></thead>
+              <tbody id="systemSpaceVolumesBody"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap" style="margin-top: 0.65rem;">
+            <table class="data-table">
+              <thead><tr><th>Top RAM Process</th><th class="num">PID</th><th class="num">RSS</th><th class="num">Mem %</th></tr></thead>
+              <tbody id="systemSpaceProcsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="ai-subcard" id="cybershieldCard">
+          <div class="sec-head">
+            <strong>9. Cybershield — Firewall, Defenses, Downloads &amp; Browser Extensions</strong>
+            <button type="button" id="runCybershieldBtn" class="btn btn-ghost btn-small">Run Cybershield</button>
+          </div>
+          <div id="cybershieldSummary" class="muted">Read-only OS firewall/Gatekeeper/SIP/Defender status, risky Downloads, and extension permissions.</div>
+          <div id="cybershieldWarnings" class="muted" style="margin-top: 0.35rem;"></div>
+          <div class="table-wrap" style="margin-top: 0.5rem;">
+            <table class="data-table">
+              <thead><tr><th>Defense Component</th><th>Status</th><th>Detail</th></tr></thead>
+              <tbody id="cybershieldDefensesBody"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap" style="margin-top: 0.65rem;">
+            <table class="data-table">
+              <thead><tr><th>Flagged Download</th><th>Risk</th><th>Reasons</th><th class="num">Size</th></tr></thead>
+              <tbody id="cybershieldDownloadsBody"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap" style="margin-top: 0.65rem;">
+            <table class="data-table">
+              <thead><tr><th>Browser / Extension</th><th>Version</th><th>Risk</th><th>High-Risk Permissions</th></tr></thead>
+              <tbody id="cybershieldExtensionsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="ai-subcard" id="archiveCheckCard">
+          <div class="sec-head">
+            <strong>10. Archive Zip-Slip / Zip-Bomb Pre-Scanner (Read-Only)</strong>
+            <div class="toolbar-right">
+              <input type="text" id="archivePathInput" class="input input-path mono" placeholder="Path to .zip / .tar / .tar.gz inside user home" />
+              <button type="button" id="checkArchiveBtn" class="btn btn-ghost btn-small">Inspect Archive</button>
+            </div>
+          </div>
+          <div id="archiveSafetyResult" class="muted">Inspects archive headers without extracting files.</div>
+        </div>
       </div>
     </section>
 
