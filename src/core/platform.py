@@ -6,6 +6,7 @@ for Windows, macOS, and Linux from one shared codebase.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -169,20 +170,44 @@ def get_platform_paths(
     )
 
 
+_APFS_CONTAINER_RE = re.compile(r"^(/dev/disk\d+)s\d+")
+
+
+def _apfs_container_key(device: str, mountpoint: str, total_bytes: int) -> str:
+    """Identify the backing APFS container key for macOS volume deduplication."""
+    match = _APFS_CONTAINER_RE.match(device)
+    if match:
+        return match.group(1)
+    if mountpoint in {"/", "/System/Volumes/Data"}:
+        return f"apfs-root-container:{total_bytes}"
+    return f"apfs-mount:{device}:{mountpoint}"
+
+
+def _is_ignored_darwin_mount(mountpoint: str) -> bool:
+    """Exclude macOS internal /System/Volumes/* mounts except /System/Volumes/Data."""
+    return mountpoint == "/System/Volumes" or (
+        mountpoint.startswith("/System/Volumes/") and mountpoint != "/System/Volumes/Data"
+    )
+
+
 def get_mounted_drives() -> list[DriveStat]:
     """Read real capacity metrics across physical/user mounts on Windows, macOS, and Linux."""
     pid = current_platform()
     drives: list[DriveStat] = []
     seen_mounts: set[str] = set()
+    apfs_root_containers: dict[str, int] = {}
 
     for part in psutil.disk_partitions(all=False):
         fstype = (part.fstype or "").lower()
         if pid != "windows":
             if fstype in _IGNORED_POSIX_FSTYPES:
                 continue
-            if part.mountpoint.startswith(
-                ("/snap/", "/System/Volumes/Preboot", "/System/Volumes/VM")
-            ):
+            if part.mountpoint.startswith("/snap/"):
+                continue
+            if pid == "darwin":
+                if _is_ignored_darwin_mount(part.mountpoint):
+                    continue
+            elif part.mountpoint.startswith(("/System/Volumes/Preboot", "/System/Volumes/VM")):
                 continue
         norm_mount = os.path.normcase(part.mountpoint)
         if norm_mount in seen_mounts:
@@ -194,19 +219,41 @@ def get_mounted_drives() -> list[DriveStat]:
             continue
         if usage.total <= 0:
             continue
-        pct = round((usage.used / usage.total) * 100.0, 2)
-        drives.append(
-            DriveStat(
-                drive=part.mountpoint,
-                total_bytes=int(usage.total),
-                used_bytes=int(usage.used),
-                free_bytes=int(usage.free),
-                used_pct=min(100.0, max(0.0, pct)),
-            )
+
+        total_bytes = int(usage.total)
+        free_bytes = int(usage.free)
+        if pid == "darwin" and fstype == "apfs":
+            used_bytes = max(0, total_bytes - free_bytes)
+            pct = round((used_bytes / total_bytes) * 100.0, 2)
+        else:
+            used_bytes = int(usage.used)
+            pct = round((usage.used / usage.total) * 100.0, 2)
+
+        stat = DriveStat(
+            drive=part.mountpoint,
+            total_bytes=total_bytes,
+            used_bytes=used_bytes,
+            free_bytes=free_bytes,
+            used_pct=min(100.0, max(0.0, pct)),
         )
 
+        if (
+            pid == "darwin"
+            and fstype == "apfs"
+            and part.mountpoint in {"/", "/System/Volumes/Data"}
+        ):
+            container_key = _apfs_container_key(part.device or "", part.mountpoint, total_bytes)
+            existing_idx = apfs_root_containers.get(container_key)
+            if existing_idx is not None:
+                if drives[existing_idx].drive == "/System/Volumes/Data" and part.mountpoint == "/":
+                    drives[existing_idx] = stat
+                continue
+            apfs_root_containers[container_key] = len(drives)
+
+        drives.append(stat)
+
     if not drives:
-        anchor_root = Path.home().resolve().anchor or "/"
+        anchor_root = "/" if pid != "windows" else (Path.home().resolve().anchor or "/")
         try:
             usage = psutil.disk_usage(anchor_root)
         except OSError as exc:
@@ -219,13 +266,20 @@ def get_mounted_drives() -> list[DriveStat]:
                 f"Drive probe returned non-positive capacity for '{anchor_root}'.",
                 error_code="DRIVE_PROBE_FAILED",
             )
-        pct = round((usage.used / usage.total) * 100.0, 2)
+        total_bytes = int(usage.total)
+        free_bytes = int(usage.free)
+        if pid == "darwin" and anchor_root == "/":
+            used_bytes = max(0, total_bytes - free_bytes)
+            pct = round((used_bytes / total_bytes) * 100.0, 2)
+        else:
+            used_bytes = int(usage.used)
+            pct = round((usage.used / usage.total) * 100.0, 2)
         drives.append(
             DriveStat(
                 drive=anchor_root,
-                total_bytes=int(usage.total),
-                used_bytes=int(usage.used),
-                free_bytes=int(usage.free),
+                total_bytes=total_bytes,
+                used_bytes=used_bytes,
+                free_bytes=free_bytes,
                 used_pct=min(100.0, max(0.0, pct)),
             )
         )
