@@ -148,6 +148,20 @@ def scan_duplicates_sync(
                             continue
                         if st.st_size >= min_file_bytes:
                             size_buckets[st.st_size].append((p, int(st.st_dev), int(st.st_ino)))
+        except PermissionError:
+            if cur == resolved_root:
+                return DuplicateScanResponse(
+                    scanned_root=str(resolved_root),
+                    exact_groups=[],
+                    near_duplicates=[],
+                    total_reclaimable_bytes=0,
+                    used_embeddings=False,
+                    summary=(
+                        f"Skipped unreadable directory '{resolved_root}': "
+                        "PermissionError (grant OS Files & Folders / Full Disk Access)."
+                    ),
+                )
+            continue
         except OSError as exc:
             if cur == resolved_root:
                 raise StorageOperationError(

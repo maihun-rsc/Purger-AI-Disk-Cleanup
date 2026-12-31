@@ -36,9 +36,11 @@ from src.core.duplicates import scan_duplicates_sync
 from src.core.guards import PathGuard
 from src.core.locks import inspect_locked_processes
 from src.core.scanner import browse_directory_sync, get_drive_stats, run_scan_sync
+from src.core.system_space import get_system_space_breakdown
 from src.db.repository import PurgerRepository
 from src.exceptions import ValidationDomainError
 from src.models.contracts import AIReportRequest, CleanRequest
+from src.security.cybershield import inspect_archive_safety, run_cybershield_audit_sync
 from src.security.orphans import scan_orphaned_app_leftovers_sync
 from src.security.persistence import audit_persistence_sync
 from src.security.secrets import scan_secrets_sync
@@ -253,6 +255,42 @@ def create_purger_mcp(
             settings=resolved_settings,
             save=save,
         ).model_dump(mode="json")
+
+    @mcp.tool(
+        description=(
+            "Read-only system space breakdown: APFS volumes, staged OS update vs Time Machine "
+            "snapshots, live swap/RAM consumers, and TCC-unreadable directories."
+        )
+    )
+    def purger_system_space(top_processes: int = 10) -> dict[str, Any]:
+        if top_processes < 1 or top_processes > 50:
+            raise ValidationDomainError(
+                "top_processes must be between 1 and 50.",
+                error_code="INVALID_TOP_PROCESSES",
+            )
+        return get_system_space_breakdown(
+            guard=resolved_guard, top_processes=top_processes
+        ).model_dump(mode="json")
+
+    @mcp.tool(
+        description=(
+            "Run offline Cybershield audit (firewall/Gatekeeper/SIP/Defender status, "
+            "Downloads risk triage, and Chromium extension permission metadata)."
+        )
+    )
+    def purger_cybershield_audit() -> dict[str, Any]:
+        return run_cybershield_audit_sync(guard=resolved_guard).model_dump(mode="json")
+
+    @mcp.tool(
+        description=(
+            "Inspect a .zip or .tar archive header for zip-slip traversal, symlink escapes, "
+            "and compression-ratio bombs without extracting anything."
+        )
+    )
+    def purger_check_archive(path: str) -> dict[str, Any]:
+        return inspect_archive_safety(archive_path=Path(path), guard=resolved_guard).model_dump(
+            mode="json"
+        )
 
     return mcp
 

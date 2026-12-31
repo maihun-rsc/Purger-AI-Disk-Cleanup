@@ -63,8 +63,13 @@ _CORE_VENDOR_KEEP = frozenset(
         "mesa_shader_cache",
         "ruff",
         "pre-commit",
+        "icloudmailagent",
+        "siritts",
+        "geoservices",
     }
 )
+
+_DARWIN_SYSTEM_CACHE_PREFIXES = ("com.apple.", "icloud", "apple")
 
 
 def _dir_latest_mtime(root: Path, initial_mtime: float, *, max_entries: int = 120) -> float:
@@ -141,6 +146,8 @@ def scan_orphaned_app_leftovers_sync(
                     continue
                 low = entry.name.lower()
                 if low in _CORE_VENDOR_KEEP or low.startswith("."):
+                    continue
+                if guard.platform_id == "darwin" and low.startswith(_DARWIN_SYSTEM_CACHE_PREFIXES):
                     continue
                 protected, _ = guard.inspect_protection(p)
                 if protected:

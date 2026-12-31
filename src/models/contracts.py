@@ -610,3 +610,113 @@ class FleetSummaryResponse(BaseModel):
     nodes: list[FleetNodeSnapshot]
     total_reclaimable_bytes: int = Field(..., ge=0)
     summary: str
+
+
+class APFSVolumeBreakdown(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    device: str
+    role: str
+    name: str
+    mount_point: str | None = None
+    consumed_bytes: int = Field(..., ge=0)
+    share_pct: float = Field(..., ge=0.0, le=100.0)
+
+
+class ProcessMemoryItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    pid: int = Field(..., ge=0)
+    name: str
+    rss_bytes: int = Field(..., ge=0)
+    memory_pct: float = Field(..., ge=0.0, le=100.0)
+
+
+class SystemSpaceBreakdownResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    platform_id: Literal["windows", "darwin", "linux"]
+    container_total_bytes: int = Field(..., ge=0)
+    container_used_bytes: int = Field(..., ge=0)
+    container_free_bytes: int = Field(..., ge=0)
+    container_used_pct: float = Field(..., ge=0.0, le=100.0)
+    swap_total_bytes: int = Field(..., ge=0)
+    swap_used_bytes: int = Field(..., ge=0)
+    swap_free_bytes: int = Field(..., ge=0)
+    apfs_volumes: list[APFSVolumeBreakdown] = Field(default_factory=list)
+    os_update_snapshots: list[str] = Field(default_factory=list)
+    time_machine_snapshots: list[str] = Field(default_factory=list)
+    tcc_unreadable_dirs: list[str] = Field(default_factory=list)
+    top_memory_processes: list[ProcessMemoryItem] = Field(default_factory=list)
+    recommendations: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    summary: str
+
+
+class DefenseStatusItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    component: str
+    status: Literal["enabled", "disabled", "unknown", "unavailable"]
+    detail: str
+
+
+class DownloadRiskItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: str
+    filename: str
+    size_bytes: int = Field(..., ge=0)
+    sha256_prefix: str | None = None
+    risk_level: Literal["low", "medium", "high"]
+    reasons: list[str] = Field(default_factory=list)
+
+
+class ArchiveSafetyReport(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    archive_path: str
+    format: Literal["zip", "tar", "unknown"]
+    safe: bool
+    entry_count: int = Field(..., ge=0)
+    compressed_bytes: int = Field(..., ge=0)
+    uncompressed_bytes: int = Field(..., ge=0)
+    compression_ratio: float = Field(..., ge=0.0)
+    findings: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    summary: str
+
+
+class BrowserExtensionRiskItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    browser: str
+    extension_id: str
+    name: str
+    version: str
+    risk_level: Literal["low", "medium", "high"]
+    high_risk_permissions: list[str] = Field(default_factory=list)
+    manifest_path: str
+
+
+class PersistenceDriftItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    change: Literal["added", "modified", "risk_elevated", "removed"]
+    item_id: str
+    name: str
+    location: str
+    risk_level: Literal["info", "warning", "high"]
+    detail: str
+
+
+class CybershieldAuditResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    platform_id: Literal["windows", "darwin", "linux"]
+    defenses: list[DefenseStatusItem] = Field(default_factory=list)
+    download_risks: list[DownloadRiskItem] = Field(default_factory=list)
+    browser_extensions: list[BrowserExtensionRiskItem] = Field(default_factory=list)
+    persistence_drift: list[PersistenceDriftItem] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    summary: str
