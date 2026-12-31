@@ -85,25 +85,157 @@
 
     <section id="tab-explorer" class="panel">
       <div class="panel-toolbar">
-        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="breadcrumbs-wrap">
+          <div class="breadcrumbs" id="breadcrumbs"></div>
+          <span id="explorerModeBadge" class="badge badge-locked">Top Summary</span>
+        </div>
         <div class="toolbar-right">
+          <button type="button" id="refreshExploreBtn" class="btn btn-ghost">Refresh View</button>
           <button type="button" id="upDirBtn" class="btn btn-ghost">Up One Level</button>
           <button type="button" id="homeDirBtn" class="btn btn-ghost">User Home</button>
         </div>
       </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Location</th>
-              <th class="num">Size</th>
-              <th class="num">Files</th>
-              <th>Status / Rule</th>
-              <th class="actions-col">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="explorerBody"></tbody>
-        </table>
+
+      <!-- Pattern 1: Click-to-Zoom Sunburst + Collector Staging Shelf -->
+      <div class="explorer-top-grid">
+        <section id="sunburstPanel" class="subpanel" aria-label="Disk Space Sunburst">
+          <div class="subpanel-head">
+            <div>
+              <strong>Click-to-Zoom Space Sunburst</strong>
+              <span class="muted"> — Click a directory ring slice to drill down</span>
+            </div>
+            <button type="button" id="sunburstZoomOutBtn" class="btn btn-ghost btn-small" disabled>Zoom Out</button>
+          </div>
+          <div class="sunburst-stage">
+            <div class="sunburst-svg-wrap">
+              <svg id="sunburstSvg" viewBox="0 0 260 260" role="img" aria-label="Directory size sunburst chart"></svg>
+              <div id="sunburstCenter" class="sunburst-center">
+                <span id="sunburstCenterLabel" class="sunburst-center-title truncate">Top Bloat</span>
+                <strong id="sunburstCenterBytes" class="mono">0 B</strong>
+              </div>
+              <div id="sunburstEmpty" class="chart-empty hidden">
+                No positive-byte items to visualize here. Run a scan or browse another folder.
+              </div>
+            </div>
+            <div class="sunburst-side">
+              <div id="sunburstReadout" class="sunburst-readout muted">
+                Hover or focus a slice, row, or treemap tile to inspect share and size.
+              </div>
+              <div id="sunburstLegend" class="sunburst-legend"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="collectorShelf" class="subpanel" aria-label="Collector Staging Shelf">
+          <div class="subpanel-head">
+            <div>
+              <strong>Collector Staging Shelf</strong>
+              <span class="muted"> — Unprotected batch review queue</span>
+            </div>
+            <div class="toolbar-right">
+              <span id="collectorCount" class="meta-chip mono">0 staged</span>
+              <span id="collectorBytes" class="meta-chip mono">0 B</span>
+              <button type="button" id="collectorClearBtn" class="btn btn-ghost btn-small" disabled>Clear Shelf</button>
+            </div>
+          </div>
+          <p class="muted collector-hint">
+            Stage unprotected directories or files here to gather targets across folders before Stage-1 Preview.
+            Protected cloud, personal, credential, and system paths remain blocked.
+          </p>
+          <div id="collectorList" class="collector-list">
+            <div class="muted empty-inline">Collector shelf is empty. Use "+ Stage" on any unprotected item.</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Pattern 4: Strict Two-Stage Preview -> Confirm/Clean Safety Bar -->
+      <section id="stagingWorkflowBar" class="staging-bar" aria-label="Cleanup Staging and Preview Workflow">
+        <div class="staging-summary">
+          <div class="staging-metrics">
+            <span class="stat-label">Selected Targets (Deduplicated)</span>
+            <div class="staging-totals">
+              <strong id="stagedTotalCount" class="mono">0 targets</strong>
+              <span class="muted">•</span>
+              <strong id="stagedTotalBytes" class="mono">0 B</strong>
+            </div>
+          </div>
+          <div class="staging-mode-wrap">
+            <label class="toggle-inline" for="manualDeleteModeSelect">
+              <span>Manual Delete Mode:</span>
+              <select id="manualDeleteModeSelect" class="input-model mono" aria-label="Manual delete mode">
+                <option value="recycle_bin" selected>recycle_bin (Safe Default)</option>
+                <option value="permanent">permanent (Bypass Recycle Bin)</option>
+              </select>
+            </label>
+            <span id="manualDeleteModeBadge" class="badge badge-bin mono">recycle_bin</span>
+          </div>
+        </div>
+        <div class="staging-actions">
+          <button type="button" id="previewCleanBtn" class="btn btn-primary" disabled>
+            Stage 1: Preview Cleanup
+          </button>
+          <button type="button" id="executeStagedCleanBtn" class="btn btn-danger" disabled>
+            Stage 2: Confirm &amp; Clean
+          </button>
+        </div>
+      </section>
+
+      <section id="cleanPreviewPanel" class="preview-panel hidden" aria-live="polite">
+        <div class="subpanel-head">
+          <div>
+            <strong>Stage 1 Blast-Radius Preview Inspected</strong>
+            <span id="previewModeBadges" class="preview-badges"></span>
+          </div>
+          <button type="button" id="dismissPreviewBtn" class="btn btn-ghost btn-small">Hide Preview</button>
+        </div>
+        <div id="cleanPreviewSummary" class="preview-summary"></div>
+        <div id="cleanPreviewTargets" class="preview-targets"></div>
+        <div id="cleanPreviewNotes" class="muted preview-notes"></div>
+      </section>
+
+      <!-- Pattern 2 & Pattern 3: Master-Detail Review + Dual-Pane Synced Table & Treemap -->
+      <div id="masterDetailReview" class="master-detail-grid">
+        <div id="explorerDualPane" class="dual-pane-stack">
+          <div class="table-wrap explorer-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="cb-col" aria-label="Select target">Sel</th>
+                  <th>Location</th>
+                  <th class="num">Size</th>
+                  <th class="num">Share %</th>
+                  <th class="num">Files</th>
+                  <th>Classification / Rule</th>
+                  <th class="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="explorerBody"></tbody>
+            </table>
+          </div>
+
+          <section id="treemapPanel" class="subpanel treemap-subpanel" aria-label="Proportional Treemap">
+            <div class="subpanel-head">
+              <div>
+                <strong>Proportional Space Treemap</strong>
+                <span class="muted"> — Outliers highlighted; hover syncs with table &amp; sunburst</span>
+              </div>
+              <span id="treemapOutlierNote" class="meta-chip">0 outliers</span>
+            </div>
+            <div id="treemapCanvas" class="treemap-canvas" role="list"></div>
+          </section>
+        </div>
+
+        <aside id="itemDetailPane" class="subpanel detail-pane" aria-label="Entry Detail Inspector">
+          <div class="subpanel-head">
+            <strong>Entry Review Inspector</strong>
+            <span id="detailBadgeHost"></span>
+          </div>
+          <div id="itemDetailBody" class="detail-body">
+            <p class="muted">
+              Click any Explorer row or Treemap tile to inspect its canonical path, classification, protection reason, rule metadata, and safe actions.
+            </p>
+          </div>
+        </aside>
       </div>
     </section>
 
