@@ -7,7 +7,7 @@ container deduplication, and Windows/Linux drive reporting preservation.
 from __future__ import annotations
 
 from collections import namedtuple
-from pathlib import Path
+from pathlib import PureWindowsPath
 
 import pytest
 
@@ -174,20 +174,48 @@ def test_macos_apfs_preserves_external_volumes_and_clamps_anomalous_free(
 def test_macos_fallback_root_uses_container_accurate_formula(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    seen_mounts: list[str] = []
+
+    def fake_disk_usage(mount: str) -> FakeUsage:
+        seen_mounts.append(mount)
+        return FakeUsage(CONTAINER_TOTAL, 18_000_000_000, CONTAINER_FREE, 10.0)
+
     monkeypatch.setattr(platform_mod, "current_platform", lambda raw=None: "darwin")
     monkeypatch.setattr(platform_mod.psutil, "disk_partitions", lambda all=False: [])
-    monkeypatch.setattr(
-        platform_mod.psutil,
-        "disk_usage",
-        lambda mount: FakeUsage(CONTAINER_TOTAL, 18_000_000_000, CONTAINER_FREE, 10.0),
-    )
-    monkeypatch.setattr(platform_mod.Path, "home", classmethod(lambda cls: Path("/Users/tester")))
+    monkeypatch.setattr(platform_mod.psutil, "disk_usage", fake_disk_usage)
 
     drives = platform_mod.get_mounted_drives()
+    assert seen_mounts == ["/"]
     assert len(drives) == 1
     assert drives[0].drive == "/"
     assert drives[0].used_bytes == CONTAINER_USED_EXPECTED
     assert drives[0].used_pct == CONTAINER_PCT_EXPECTED
+
+
+@pytest.mark.unit
+def test_windows_fallback_preserves_home_anchor(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _FakeWinHome:
+        def resolve(self) -> PureWindowsPath:
+            return PureWindowsPath("D:\\Users\\runner")
+
+    seen_mounts: list[str] = []
+
+    def fake_disk_usage(mount: str) -> FakeUsage:
+        seen_mounts.append(mount)
+        return FakeUsage(500_000_000_000, 320_000_000_000, 170_000_000_000, 64.0)
+
+    monkeypatch.setattr(platform_mod, "current_platform", lambda raw=None: "windows")
+    monkeypatch.setattr(platform_mod.psutil, "disk_partitions", lambda all=False: [])
+    monkeypatch.setattr(platform_mod.psutil, "disk_usage", fake_disk_usage)
+    monkeypatch.setattr(platform_mod.Path, "home", classmethod(lambda cls: _FakeWinHome()))
+
+    drives = platform_mod.get_mounted_drives()
+    assert seen_mounts == ["D:\\"]
+    assert len(drives) == 1
+    assert drives[0].drive == "D:\\"
+    assert drives[0].used_bytes == 320_000_000_000
+    assert drives[0].used_pct == 64.0
+    _assert_valid_drive_stat(drives[0])
 
 
 @pytest.mark.unit

@@ -253,7 +253,7 @@ def get_mounted_drives() -> list[DriveStat]:
         drives.append(stat)
 
     if not drives:
-        anchor_root = Path.home().resolve().anchor or "/"
+        anchor_root = "/" if pid != "windows" else (Path.home().resolve().anchor or "/")
         try:
             usage = psutil.disk_usage(anchor_root)
         except OSError as exc:
